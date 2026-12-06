@@ -27,7 +27,7 @@ public class MainMenu : MonoBehaviour
         title.extraPadding = true;
     }
 
-    public void StartGame() { SceneManager.LoadScene("SampleScene"); }
+    public void StartGame() { SceneManager.LoadScene("ForestGameScene"); }
     public void OpenControls() { SceneManager.LoadScene("Controls"); }
     public void BackToMenu() { SceneManager.LoadScene("MainMenu"); }
     public void ExitGame()
