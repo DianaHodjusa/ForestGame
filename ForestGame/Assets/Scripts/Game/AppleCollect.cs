@@ -13,10 +13,12 @@ public class AppleCollect : MonoBehaviour
         groundOffset = offsetFromGround;
         Bounds b = GameManager.GetBounds(gameObject);
         radius = Mathf.Max(0.4f, Mathf.Max(b.extents.x, b.extents.z));
+        transform.position = gm.ClampToWorld(transform.position, Mathf.Max(1f, radius));
     }
 
     public void Place(Vector3 groundPoint)
     {
+        groundPoint = gm != null ? gm.ClampToWorld(groundPoint, Mathf.Max(1f, radius)) : groundPoint;
         transform.position = groundPoint + Vector3.up * groundOffset;
     }
 

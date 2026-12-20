@@ -107,6 +107,15 @@ public class PlayerMovement : MonoBehaviour
             Vector3 right = Vector3.Cross(Vector3.up, fwd);
             move = fwd * v + right * h;
             if (move.sqrMagnitude > 1f) move.Normalize();
+
+            // If the fox leaves the walkable grass, take control until it reaches ground again.
+            float groundHeight;
+            if (!gm.TryGetGroundHeight(transform.position, out groundHeight))
+            {
+                Vector3 toCenter = gm.WorldBounds.center - transform.position;
+                toCenter.y = 0f;
+                move = toCenter.sqrMagnitude > 0.01f ? toCenter.normalized : Vector3.zero;
+            }
         }
 
         IsMoving = move.sqrMagnitude > 0.01f;
@@ -139,7 +148,7 @@ public class PlayerMovement : MonoBehaviour
     void KeepInsideWorld()
     {
         Vector3 p = transform.position;
-        Vector3 clamped = gm.ClampToWorld(p, 1f);
+        Vector3 clamped = gm.ClampToWorld(p, Mathf.Max(1f, Radius));
         bool fell = p.y < gm.WorldBounds.min.y - 10f;
         if (fell) clamped = lastSafePosition;
         if ((clamped - p).sqrMagnitude > 0.0001f)

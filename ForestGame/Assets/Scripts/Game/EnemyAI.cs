@@ -6,12 +6,15 @@ public enum EnemyKind { Rabbit, Hedgehog, Wolf, Bear }
 // Dzīvnieku (NPC) uzvedība: klaiņošana, bēgšana (zaķis), tuvošanās un uzbrukums (vilks, lācis).
 public class EnemyAI : MonoBehaviour
 {
-    enum Mode { Idle, Wander, Flee, Chase, Attack, Retreat, Dead }
+    enum Mode { Idle, Wander, Flee, Chase, Attack, Retreat, ReturnToSleep, Dead }
 
     static readonly string[] IdleAnim = { "Idle_New", "Idle", "Combat Idle", "idle" };
     static readonly string[] WalkAnim = { "Walking_New", "Walk Forward", "WalkForward", "Walk" };
     static readonly string[] RunAnim = { "Running_New", "RunForward", "Run Forward", "Run" };
     static readonly string[] AttackAnim = { "AttackR", "AttackL", "Attack1", "Attack" };
+    static readonly string[] SleepAnim = { "Sleep" };
+    static readonly string[] CombatIdleAnim = { "Combat Idle" };
+    const float BearProximityWakeRadius = 10f;
     static readonly string[] DeathAnim = { "dead", "Death", "Dead", "die" };
     static readonly float[] SteerAngles = { 40f, -40f, 80f, -80f, 125f, -125f };
 
@@ -28,13 +31,15 @@ public class EnemyAI : MonoBehaviour
     float walkSpeed, runSpeed, detectRadius, loseRadius, wanderRadius, damage, attackCooldown;
     int health;
     float modeTimer, nextAttackTime, rageUntil;
+    bool bearAwake;
+    bool bearEnraged;
+    Vector3 lastSafePosition;
     readonly RaycastHit[] castHits = new RaycastHit[8];
 
     public void Init(EnemyKind kind, GameManager manager, float offsetFromGround)
     {
         Kind = kind;
         gm = manager;
-        home = transform.position;
         groundOffset = offsetFromGround;
         ForestGameConfig cfg = gm.Config;
         yawOffset = cfg.YawOffset(kind);
@@ -43,7 +48,7 @@ public class EnemyAI : MonoBehaviour
         switch (kind)
         {
             case EnemyKind.Rabbit:
-                walkSpeed = 1.2f; runSpeed = 5.2f; detectRadius = 6f; wanderRadius = 10f; health = 1;
+                walkSpeed = 1.2f; runSpeed = 5.2f; detectRadius = 6f; loseRadius = 12f; wanderRadius = 10f; health = 1;
                 break;
             case EnemyKind.Hedgehog:
                 walkSpeed = 0.6f; runSpeed = 0.6f; detectRadius = 0f; wanderRadius = 5f; health = 1;
@@ -55,6 +60,7 @@ public class EnemyAI : MonoBehaviour
             case EnemyKind.Bear:
                 walkSpeed = 1.5f; runSpeed = 4.8f; detectRadius = 8f; loseRadius = 14f; wanderRadius = 8f;
                 damage = cfg.bearDamage; attackCooldown = 3f; health = int.MaxValue;
+                transform.localScale *= 1.2f;
                 break;
         }
 
@@ -76,23 +82,88 @@ public class EnemyAI : MonoBehaviour
 
         mode = Mode.Idle;
         modeTimer = Random.Range(0.5f, 2.5f);
+        if (kind == EnemyKind.Bear) PlayAnim(SleepAnim);
+        KeepInsideWorld();
+        home = lastSafePosition;
     }
 
-    // Lācis "pamostas" pēc 3. minūtes un sāk klīst plašāk
-    public void WakeUp()
+    // A close fox wakes the bear into its normal, slower behavior.
+    public bool WakeUp()
     {
-        if (Kind != EnemyKind.Bear) return;
+        if (Kind != EnemyKind.Bear || bearAwake) return false;
+        bearAwake = true;
         wanderRadius = 18f;
         detectRadius = 11f;
         loseRadius = 18f;
+        mode = Mode.Idle;
+        PlayAnim(IdleAnim);
+        return true;
+    }
+
+    // The three-minute timer upgrades the normal bear to its faster, relentless phase.
+    public bool Enrage()
+    {
+        if (Kind != EnemyKind.Bear || bearEnraged) return false;
+        bearAwake = true;
+        bearEnraged = true;
+        runSpeed = 7.4f;
+        wanderRadius = 18f;
+        detectRadius = float.PositiveInfinity;
+        loseRadius = float.PositiveInfinity;
+        mode = Mode.Chase;
+        SetBearAngryAppearance();
+        PlayAnim(CombatIdleAnim);
+        return true;
+    }
+
+    void SetBearAngryAppearance()
+    {
+        // The bear's emissive texture contains its eyes, so tinting it gives the bear a clear red-eyed look.
+        foreach (Renderer renderer in GetComponentsInChildren<Renderer>())
+        {
+            foreach (Material material in renderer.materials)
+            {
+                if (!material.HasProperty("_EmissionMap") || material.GetTexture("_EmissionMap") == null) continue;
+                material.EnableKeyword("_EMISSION");
+                material.SetColor("_EmissionColor", new Color(2.5f, 0.03f, 0.01f, 1f));
+            }
+        }
     }
 
     void Update()
     {
         if (gm == null || mode == Mode.Dead) return;
+        if (Kind == EnemyKind.Bear && !bearAwake)
+        {
+            if (!gm.IsPlaying) return;
+            if (GameManager.FlatDistance(transform.position, gm.Player.position) <= BearProximityWakeRadius)
+            {
+                WakeUp();
+                gm.UI.Toast("Tu pamodināji lāci — skrien!", UIManager.Bad, 3f);
+            }
+            else
+            {
+                PlayAnim(SleepAnim);
+                return;
+            }
+        }
         if (!gm.IsPlaying)
         {
             if (mode != Mode.Attack) PlayAnim(IdleAnim);
+            return;
+        }
+
+        // WorldBounds is rectangular, while the actual ground can have an irregular edge.
+        // Recover toward the playable center if this animal has stepped beyond the ground.
+        float groundHeight;
+        if (!gm.TryGetGroundHeight(transform.position, out groundHeight))
+        {
+            Vector3 recoveryTarget = Kind == EnemyKind.Bear && !bearEnraged ? home : gm.WorldBounds.center;
+            Vector3 recoveryDirection = recoveryTarget - transform.position;
+            recoveryDirection.y = 0f;
+            if (recoveryDirection.sqrMagnitude > 0.01f)
+                Move(recoveryDirection.normalized, Mathf.Max(walkSpeed, runSpeed), RunAnim, true);
+            KeepInsideWorld();
             return;
         }
 
@@ -107,15 +178,19 @@ public class EnemyAI : MonoBehaviour
             case EnemyKind.Hedgehog: UpdateWander(); break;
             default: UpdatePredator(dist, toPlayer); break;
         }
+        KeepInsideWorld();
     }
 
     void UpdateRabbit(float dist, Vector3 toPlayer)
     {
-        if (dist < detectRadius)
-        {
+        if (mode != Mode.Flee && dist < detectRadius)
             mode = Mode.Flee;
+
+        // Keep fleeing until well clear of the player to avoid rapid run/idle toggling at the threshold.
+        if (mode == Mode.Flee && dist < loseRadius)
+        {
             Vector3 away = dist > 0.01f ? -toPlayer / dist : transform.forward;
-            Move(away, runSpeed, RunAnim, false);
+            Move(away, runSpeed, RunAnim, true);
             return;
         }
         if (mode == Mode.Flee) { mode = Mode.Idle; modeTimer = 1f; home = transform.position; }
@@ -134,8 +209,28 @@ public class EnemyAI : MonoBehaviour
                 if (modeTimer <= 0f) { mode = Mode.Idle; modeTimer = 1f; return; }
                 Move(-dir, runSpeed * 0.8f, RunAnim, false);
                 return;
+            case Mode.ReturnToSleep:
+                if (dist < detectRadius) { mode = Mode.Chase; return; }
+                Vector3 toHome = home - transform.position;
+                toHome.y = 0f;
+                if (toHome.magnitude <= Mathf.Max(1f, Radius))
+                {
+                    transform.position = home;
+                    SnapToGround();
+                    bearAwake = false;
+                    mode = Mode.Idle;
+                    PlayAnim(SleepAnim);
+                    return;
+                }
+                Move(toHome.normalized, walkSpeed, WalkAnim, true);
+                return;
             case Mode.Chase:
-                if (dist > loseRadius && Time.time > rageUntil) { mode = Mode.Idle; modeTimer = 1.5f; return; }
+                if (Kind == EnemyKind.Bear && !bearEnraged && dist > loseRadius && Time.time > rageUntil)
+                {
+                    mode = Mode.ReturnToSleep;
+                    return;
+                }
+                if (Kind != EnemyKind.Bear && dist > loseRadius && Time.time > rageUntil) { mode = Mode.Idle; modeTimer = 1.5f; return; }
                 if (dist <= reach)
                 {
                     Face(dir);
@@ -146,6 +241,12 @@ public class EnemyAI : MonoBehaviour
                 Move(dir, runSpeed, RunAnim, true);
                 return;
             default:
+                if (Kind == EnemyKind.Bear && !bearEnraged)
+                {
+                    if (dist < detectRadius) mode = Mode.Chase;
+                    else mode = Mode.ReturnToSleep;
+                    return;
+                }
                 if (dist < detectRadius || Time.time < rageUntil) { mode = Mode.Chase; return; }
                 UpdateWander();
                 return;
@@ -204,8 +305,13 @@ public class EnemyAI : MonoBehaviour
         yield return new WaitForSeconds(0.4f);
         if (mode == Mode.Attack)
         {
-            mode = Mode.Retreat;
-            modeTimer = Kind == EnemyKind.Wolf ? 3.5f : 2f;
+            if (bearEnraged)
+                mode = Mode.Chase;
+            else
+            {
+                mode = Mode.Retreat;
+                modeTimer = Kind == EnemyKind.Wolf ? 3.5f : 2f;
+            }
         }
     }
 
@@ -294,12 +400,34 @@ public class EnemyAI : MonoBehaviour
         }
 
         Vector3 before = transform.position;
-        Vector3 p = gm.ClampToWorld(before + d * speed * Time.deltaTime, 1.5f);
+        Vector3 p = gm.ClampToWorld(before + d * speed * Time.deltaTime, Mathf.Max(1f, Radius));
         transform.position = p;
         SnapToGround();
         Face(d);
         PlayAnim(animKeys);
         return (p - before).sqrMagnitude > 0.000001f;
+    }
+
+    void KeepInsideWorld()
+    {
+        if (gm == null) return;
+
+        Vector3 position = transform.position;
+        Vector3 clamped = gm.ClampToWorld(position, Mathf.Max(1f, Radius));
+        bool fell = position.y < gm.WorldBounds.min.y - 10f;
+        if (fell)
+            clamped = lastSafePosition;
+
+        if ((clamped - position).sqrMagnitude > 0.0001f)
+        {
+            transform.position = clamped;
+            SnapToGround();
+        }
+
+        float groundHeight;
+        if (gm.TryGetGroundHeight(transform.position, out groundHeight) &&
+            transform.position.y <= groundHeight + Mathf.Max(0.75f, groundOffset + 0.25f))
+            lastSafePosition = transform.position;
     }
 
     bool Blocked(Vector3 dir)

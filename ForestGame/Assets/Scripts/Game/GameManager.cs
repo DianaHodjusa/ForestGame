@@ -47,6 +47,7 @@ public class GameManager : MonoBehaviour
     {
         Scene scene = gameObject.scene;
         CollectGround(scene);
+        CreateWorldBoundaries();
 
         GameObject fox = null, door = null;
         List<GameObject> rabbits = new List<GameObject>(), hedgehogs = new List<GameObject>(),
@@ -289,6 +290,34 @@ public class GameManager : MonoBehaviour
         p.x = Mathf.Clamp(p.x, b.min.x + margin, b.max.x - margin);
         p.z = Mathf.Clamp(p.z, b.min.z + margin, b.max.z - margin);
         return p;
+    }
+
+    void CreateWorldBoundaries()
+    {
+        // Physical walls keep the player and other characters on the playable ground.
+        const float thickness = 2f;
+        const float height = 30f;
+        float bottom = WorldBounds.min.y - 5f;
+        float centerY = bottom + height * 0.5f;
+        float width = WorldBounds.size.x;
+        float depth = WorldBounds.size.z;
+
+        AddBoundary("North Boundary", new Vector3(WorldBounds.center.x, centerY, WorldBounds.max.z + thickness * 0.5f),
+            new Vector3(width + thickness * 2f, height, thickness));
+        AddBoundary("South Boundary", new Vector3(WorldBounds.center.x, centerY, WorldBounds.min.z - thickness * 0.5f),
+            new Vector3(width + thickness * 2f, height, thickness));
+        AddBoundary("East Boundary", new Vector3(WorldBounds.max.x + thickness * 0.5f, centerY, WorldBounds.center.z),
+            new Vector3(thickness, height, depth));
+        AddBoundary("West Boundary", new Vector3(WorldBounds.min.x - thickness * 0.5f, centerY, WorldBounds.center.z),
+            new Vector3(thickness, height, depth));
+    }
+
+    void AddBoundary(string boundaryName, Vector3 position, Vector3 size)
+    {
+        GameObject wall = new GameObject(boundaryName, typeof(BoxCollider));
+        wall.transform.SetParent(transform, false);
+        wall.transform.position = position;
+        wall.GetComponent<BoxCollider>().size = size;
     }
 
     public static float FlatDistance(Vector3 a, Vector3 b)

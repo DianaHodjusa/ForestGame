@@ -6,6 +6,7 @@ using UnityEngine;
 // 0:30 zaķi un eži, no 2:00 vilki, no 3:00 lācis pamostas.
 public class EnemySpawner : MonoBehaviour
 {
+    const float BearWakeTime = 180f;
     class Template
     {
         public GameObject prefab;
@@ -16,7 +17,7 @@ public class EnemySpawner : MonoBehaviour
     readonly Dictionary<EnemyKind, Template> templates = new Dictionary<EnemyKind, Template>();
     Template appleTemplate;
     Vector3 wolfZone;
-    bool hasWolfZone, bearAwake, wolvesAnnounced;
+    bool hasWolfZone, bearEnraged, wolvesAnnounced;
     float nextRabbit = 30f, nextHedgehog = 40f, nextApple = 15f, nextWolf = 120f;
 
     readonly List<EnemyAI> enemies = new List<EnemyAI>();
@@ -86,13 +87,25 @@ public class EnemySpawner : MonoBehaviour
                 }
             }
         }
-        if (!bearAwake && t >= 180f)
+        if (!bearEnraged && t >= BearWakeTime)
         {
-            bearAwake = true;
+            bearEnraged = true;
             bool any = false;
+            bool justEnraged = false;
             foreach (EnemyAI e in enemies)
-                if (e != null && e.Kind == EnemyKind.Bear) { e.WakeUp(); any = true; }
-            if (any) gm.UI.Toast("Lācis ir pamodies — uzmanies!", UIManager.Bad, 3f);
+            {
+                if (e == null || e.Kind != EnemyKind.Bear) continue;
+                any = true;
+                if (e.Enrage()) justEnraged = true;
+            }
+            // If the scene did not contain a live bear, use its registered template.
+            if (!any)
+            {
+                EnemyAI spawnedBear = Spawn(EnemyKind.Bear, gm.WorldBounds.center, 0f);
+                any = spawnedBear != null;
+                justEnraged = any;
+            }
+            if (justEnraged) gm.UI.Toast("Lācis ir saniknots — uzmanies!", UIManager.Bad, 3f);
         }
     }
 
@@ -125,7 +138,7 @@ public class EnemySpawner : MonoBehaviour
         go.SetActive(true);
         EnemyAI ai = go.AddComponent<EnemyAI>();
         ai.Init(kind, gm, tp.offset);
-        if (kind == EnemyKind.Bear && bearAwake) ai.WakeUp();
+        if (kind == EnemyKind.Bear && bearEnraged) ai.Enrage();
         enemies.Add(ai);
         return ai;
     }
