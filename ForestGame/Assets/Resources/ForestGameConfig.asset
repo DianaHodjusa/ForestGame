@@ -1,0 +1,33 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 74963b5161fd46ea96d5c2d04b4a643c, type: 3}
+  m_Name: ForestGameConfig
+  m_EditorClassIdentifier:
+  rabbitAnimations: {fileID: 9100000, guid: 8beaedaf7a4023642b48737ef7ee04b7, type: 2}
+  startEnergy: 20
+  decayPerSecond: 0.25
+  runDecayPerSecond: 0.35
+  appleEnergy: 15
+  rabbitEnergy: 20
+  hedgehogPenalty: 10
+  wolfDamage: 50
+  bearDamage: 100
+  fightCost: 2
+  appleRespawnSeconds: 20
+  foxWalkSpeed: 3.2
+  foxRunSpeed: 6.5
+  mouseSensitivity: 3
+  foxModelYawOffset: 0
+  rabbitModelYawOffset: 0
+  hedgehogModelYawOffset: 0
+  wolfModelYawOffset: 0
+  bearModelYawOffset: 0
